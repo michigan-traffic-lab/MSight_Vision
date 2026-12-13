@@ -1,0 +1,14 @@
+# Tracker node on the fused road users: msight_launch_sort_tracker --tracking-configs tracking_config.yaml
+tracker_config:
+  class_name: GeoTracker      # tracks in metres and follows each sensor's image box (sensor_data)
+  min_hits: 5                 # with confirmation_window: 5 hits within 8 calls publish a track
+  use_filtered_position: true
+  raw_box_shrink_ratio: 0.3333333333333333
+  vru_categories: [4, 5, 6]   # pedestrian, bicycle, motorcycle
+  restart_gap_s: 1.1          # a new tracker after this long without data
+  params:                     # further GeoTracker options (production values)
+    confirmation_window: 8
+    max_lost_seconds: 2.2     # a track is dropped this long after its last detection
+    vehicle_max_speed: 20.0
+    vehicle_acceleration_noise: 3.0
+    vehicle_initial_speed: 4.0

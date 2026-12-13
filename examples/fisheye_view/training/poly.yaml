@@ -1,0 +1,26 @@
+# The "poly" corner mode on the production recipe: the instance query regresses the contact point c and the complex
+# coefficients S, P of w^4 - S w^2 + P, whose roots are the footprint corners (no corner sub-queries).
+# Everything else as anchor_c. No released checkpoint: train it with
+#   python -m msight_vision.footprint.scripts.train --config training/poly.yaml --data <training set> --out runs/poly
+
+weights: models/yolo26x.pt
+tune_neck: 1
+tune_lr_scale: 0.1
+p2: true
+view_width: 640
+
+corner_mode: poly
+adapters: true
+anchor_head: true
+anchor_w: 0.25
+peaks: 60
+
+far_weight: 25.0
+nll_from: 2
+
+lr: 0.0002
+batch: 2
+accum: 4
+epochs: 20
+workers: 16
+val_images: 300

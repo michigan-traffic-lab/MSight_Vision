@@ -3,6 +3,8 @@ from typing import List, Type, Dict, Any, Optional, Set
 from msight_vision.base import DetectionResult2D
 from .base import ImageDetector2DBase
 from .detector_yolo import YoloDetector, Yolo26Detector, Yolo26OBBDetector, Yolo26OBBPedestrianDetector
+from .detector_footprint import FOOTPRINT_DETECTORS
+from . import detector_footprint_fisheye  # noqa: F401  (adds the raw-fisheye detectors to FOOTPRINT_DETECTORS)
 from numpy import ndarray
 import inspect
 
@@ -12,6 +14,7 @@ DETECTOR_REGISTRY: Dict[str, Type[ImageDetector2DBase]] = {
     "Yolo26Detector": Yolo26Detector,
     "Yolo26OBBDetector": Yolo26OBBDetector,
     "Yolo26OBBPedestrianDetector": Yolo26OBBPedestrianDetector,
+    **FOOTPRINT_DETECTORS,
 }
 
 class MergedDetector(ImageDetector2DBase):
@@ -73,7 +76,8 @@ class MergedDetector(ImageDetector2DBase):
         for detector, allowed_ids in zip(self.detectors, self.class_id_filters):
             result = detector.detect(image, timestamp, sensor_type, sensor_name)
 
-            for obj in result:
+            # a detector returns its objects as a list, or as a DetectionResult2D
+            for obj in (result.object_list if isinstance(result, DetectionResult2D) else result):
                 if allowed_ids is None or obj.class_id in allowed_ids:
                     all_detected_objects.append(obj)
 

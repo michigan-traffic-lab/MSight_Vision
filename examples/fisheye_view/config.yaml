@@ -1,0 +1,40 @@
+# data basic settings
+version: 0.1
+data_path: sample_data/
+data_format: jpg
+
+loc_maps:
+  gs_mcity_1: locmaps/gs_mcity_1.npz
+  gs_mcity_2: locmaps/gs_mcity_2.npz
+
+model_config:
+  - type: YoloViewFootprintDetector
+    class_ids: all
+    params:
+      ckpt_path: models/footprint_yolo26x_p2_anchor.pt
+      weights_dir: models                 # holds the base yolo26x.pt the checkpoint was built on
+      cameras:                            # each camera's calibration: the views are cut with its intrinsics and pose
+        gs_mcity_1: calibration/gs_mcity_1.json
+        gs_mcity_2: calibration/gs_mcity_2.json
+      min_score: 0.35                     # heatmap peak probability
+      min_valid: 0.5                      # probability of a real road user
+      backend: torch                      # torch | trt
+      merge_radius_m: null                # keep every view's detections: the fuser joins them
+
+fuser_config:
+  min_score: 0.35
+  params:
+    NEW_MAX_RANGE_M: 35.0
+    NEW_OWNER_M: 0.0
+    SAME_CAM_JOIN_M: 3.0
+
+tracker_config:
+  min_hits: 5
+  confirmation_window: 8
+  max_lost_seconds: 2.2
+  use_filtered_position: true
+  raw_box_shrink_ratio: 0.3333333333333333
+  vru_categories: [4, 5, 6]
+  vehicle_max_speed: 20.0
+  vehicle_acceleration_noise: 3.0
+  vehicle_initial_speed: 4.0

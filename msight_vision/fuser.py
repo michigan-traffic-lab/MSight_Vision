@@ -262,6 +262,8 @@ class HungarianFuser(FuserBase):
         road_user_point = RoadUserPoint(
             x=group['weighted_lat'],
             y=group['weighted_lon'],
+            lat=group['weighted_lat'],
+            lon=group['weighted_lon'],
             category=most_common_class,
             confidence=group['max_confidence'],
         )

@@ -10,6 +10,8 @@ def detection_to_roaduser_point(detected_object, sensor_id):
     road_user_point = RoadUserPoint(
         x = detected_object.lat,
         y = detected_object.lon,
+        lat = detected_object.lat,
+        lon = detected_object.lon,
         category=detected_object.class_id,
         confidence=detected_object.score,
     )

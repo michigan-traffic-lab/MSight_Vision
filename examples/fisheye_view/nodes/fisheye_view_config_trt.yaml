@@ -1,0 +1,59 @@
+# The footprint detection node with the image network as a TensorRT engine (otherwise fisheye_view_config.yaml).
+# Paths are relative to this file.
+
+# The intersection: per camera its calibration model.json (the views are cut with its intrinsics and pose) and
+# locmap.npz (pixel -> lat / lon), both written by the fisheye calibration tool. See site/site.json.
+site: ./site/site.json
+
+# Optional: only these cameras of the site (default: all of them).
+# sensors: [gs_main_stadium1]
+
+model_config:
+  # The detector class. Fisheye cameras use a view detector: YoloViewFootprintDetector (the production model),
+  # RTDETRViewFootprintDetector, RFDETRViewFootprintDetector, or ViewFootprintDetector (any image network).
+  # Whole-frame detectors for normal cameras: FootprintDetector, YoloFootprintDetector, RTDETRFootprintDetector,
+  # RFDETRFootprintDetector (the site's camera "model" is then a camera description file, not a fisheye model.json).
+  type: YoloViewFootprintDetector
+
+  # The trained detector and, in weights_dir, the base yolo26x.pt it was built on (not in the repository).
+  ckpt_path: ../models/footprint_yolo26x_p2_anchor.pt
+  weights_dir: ../models
+
+  # Output thresholds: heatmap peak probability, and probability of a real road user (the deployed values).
+  min_score: 0.35
+  min_valid: 0.5
+
+  # Run all 7 views of every camera, ignoring the site's "views" (which skips views that see no road).
+  all_views: false
+
+  # torch, or trt: the image network as a TensorRT engine, built for this GPU on the first run (a few minutes)
+  # and cached in engine_dir (default: engines/ next to the checkpoint). precision: auto | fp16 | bb32 | fp32.
+  backend: trt
+  precision: auto
+
+  # Replay the decoder as a CUDA graph: faster (117 against 130 ms per frame on an RTX 3070 with TensorRT), but
+  # about 6 GB of GPU memory per detection node instead of 4 GB.
+  cuda_graph: true
+
+  # class_id of each family (msight_base.RoadUserCategory: 0 sedan, 4 pedestrian, 5 bicycle).
+  class_ids:
+    vehicle: 0
+    pedestrian: 4
+    two_wheeler: 5
+
+  # The views of one camera overlap, so a road user can be detected in two or three of them.
+  #   null (here): publish every view's detections. The multi-camera fuser (fusion_config.yaml) needs them all: every
+  #   view is a sensor of its own there, and its birth rules join them.
+  #   {vehicle: 1.5, vru: 0.7} (the node's default when the key is absent): merge one camera's detections closer than
+  #   this on the ground (metres), keeping the most probable one. Use it when no multi-camera fuser follows.
+  merge_radius_m: null
+
+det_config:
+  # Sensor lens type forwarded to DetectionResult2D.
+  sensor_type: fisheye
+
+  # Set true to attach the raw ImageData frame to the output (needed by the viewer nodes to draw on the frame).
+  include_sensor_data_in_result: true
+
+  # Set true to also publish detections whose contact point is off the locmap (lat / lon None).
+  keep_unlocalized: false

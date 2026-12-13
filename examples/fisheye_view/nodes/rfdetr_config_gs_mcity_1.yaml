@@ -1,0 +1,46 @@
+# MSight's RF-DETR detection node for camera gs_mcity_1, real-time settings (one node per camera):
+#   msight_launch_rfdetr_detection -dc rfdetr_config_gs_mcity_1.yaml
+# One network call per raw fisheye frame. Paths are relative to this file.
+
+rfdetr_config:
+  model_name: rfdetr_medium
+
+  # RF-DETR-M trained on fisheye frames at 1024 (paper baseline, epoch 32); not in the repository.
+  model_path: ../models/rfdetr/box_rfdetr-m_fisheye1024_e32.ckpt
+  resolution: 1024
+  num_classes: 2
+  class_names: [vru, vehicle]
+
+  # Output class_id per network class (msight_base.RoadUserCategory: 0 sedan, 4 pedestrian).
+  class_id_map: {0: 4, 1: 0}
+
+  # The vehicle class was trained on boxes around the vehicles' footprints: its ground point is the box centre.
+  # The VRU class keeps the radial ground-contact point (the box end nearest the image centre: the feet).
+  center_contact_classes: [1]
+
+  # On the Mcity recording 0.3 let static roadside objects through as pedestrians (scores 0.4 - 0.7, against 0.77
+  # for the real pedestrian and 0.89 for the car); 0.65 removed them. Tune it per site.
+  detection_threshold: 0.65
+
+  # RF-DETR's optimized predictor in half precision: about 24 ms per frame on an RTX 3070 against 66 ms without.
+  optimize: true
+  half: true
+
+  # The network was trained on RGB images; ImageData decodes to BGR.
+  bgr_to_rgb: true
+
+  sensor_type: fisheye
+
+  # Needed by the viewer nodes to draw on the frame.
+  include_sensor_data_in_result: true
+
+  # Real time: skip a frame older than this many seconds when it reaches the node (null: process every frame).
+  max_frame_age_s: null
+
+# This camera's fisheye centre (x0, y0) and its pixel -> lat / lon map.
+intrinsics: ./site/intrinsics_gs_mcity_1.json
+loc_maps: ../locmaps/gs_mcity_1.npz
+
+warper_config:
+  no_warp: true
+  redis_prefix: warp_matrix

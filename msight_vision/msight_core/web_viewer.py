@@ -3,6 +3,7 @@ import cv2
 
 from msight_core.nodes import SinkNode
 from msight_core.data import DetectionResultsData
+from ..utils.vis import draw_footprint
 
 try:
     from flask import Flask, Response
@@ -118,6 +119,7 @@ class WebDetectionViewerNode(SinkNode):
             x1, y1, x2, y2 = map(int, obj.box)
             px, py = map(int, obj.pixel_bottom_center)
             cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+            draw_footprint(frame, obj)
             cv2.circle(frame, (px, py), 5, (0, 0, 255), -1)
             label = f"{obj.class_id} {obj.score:.2f}"
             cv2.putText(frame, label, (x1, max(y1 - 6, 0)),

@@ -1,0 +1,9 @@
+{
+ "name": "Mcity intersection, field test of 2023-10-13",
+ "origin": [42.300941, -83.698649],
+ "cameras": {
+  "gs_mcity_1": {"model": "../../calibration/gs_mcity_1.json", "locmap": "../../locmaps/gs_mcity_1.npz"},
+  "gs_mcity_2": {"model": "../../calibration/gs_mcity_2.json", "locmap": "../../locmaps/gs_mcity_2.npz"}
+ },
+ "note": "gs_mcity_1 = north-east camera (stream mcity_edge-gs-ne), gs_mcity_2 = south-west camera (mcity_edge-gs-sw). gs_mcity_1 was moved later: its files here are the calibration of the pose it had in 2023 (camera_calibration sites/mcity/output_2026-10-23/ne); gs_mcity_2 is sites/mcity/output/sw. Every camera runs all 7 views (no \"views\" entry)."
+}

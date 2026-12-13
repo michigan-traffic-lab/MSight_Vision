@@ -1,0 +1,29 @@
+# Multi-camera fuser node: msight_launch_multicam_fuser -fc fusion_config.yaml --sensor-name <name of the fused output>
+# Paths are relative to this file.
+
+# The intersection (the same file the detection node reads): per camera its locmap.npz. The fuser takes each
+# detection's weight, gates and covariance from it, and the camera's position for the birth rules.
+site: ./site/site.json
+
+fuser_config:
+  # Optional: only these cameras of the site (default: all of them).
+  # sensor_list: [gs_main_stadium1, gs_main_stadium2]
+
+  # Detections with a lower score (heatmap peak probability) are ignored.
+  min_score: 0.35
+
+  # The fuser runs once every present camera has a new frame; a camera silent this long (s) is not waited for.
+  absent_s: 1.1
+
+  # MultiCamFuser parameters by name. These are the production values (also the code's defaults), listed as a
+  # template; msight_vision/multicam/multicam_fuser.py documents every parameter.
+  params:
+    NEW_MAX_RANGE_M: 35.0     # a detection farther than this from its own camera never starts an object
+    NEW_OWNER_M: 0.0          # only the camera closest to a place (+ this margin) starts objects there
+    SAME_CAM_JOIN_M: 3.0      # join an object the same camera already sees through another view
+    NEW_JOIN_M: 4.0           # join an object another sensor started in the same call
+    JOIN_M: 6.0               # gate for a sensor new to a moving object
+    MAYBE_M: 15.0             # a new object this close to another sensor's object is held back ...
+    SAME_CAM_HOLD_M: 6.0      # ... or this close to one of its own camera ...
+    WAIT_N: 6                 # ... for this many calls
+    COV_SIGMA_PX: 3.0         # pixel noise behind a detection's ground covariance

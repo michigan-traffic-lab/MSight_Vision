@@ -28,9 +28,9 @@ class SortTrackerNode(DataProcessingNode):
         # Post-association size veto. 0 or null disables it.
         self.raw_box_shrink_ratio = self.tracking_configs['tracker_config'].get("raw_box_shrink_ratio", 1./3.)
         # tracker_config.class_name picks the tracker class; SortTracker unless set.
-        tracker_class = {"SortTracker": SortTracker, "GeoTracker": GeoTracker}[
+        self.tracker_class = {"SortTracker": SortTracker, "GeoTracker": GeoTracker}[
             self.tracking_configs['tracker_config'].get("class_name", "SortTracker")]
-        self.tracker = tracker_class(
+        self.tracker_kwargs = dict(
             max_age=self.max_age,
             min_hits=self.min_hits,
             iou_threshold=self.iou_threshold,
@@ -40,6 +40,18 @@ class SortTrackerNode(DataProcessingNode):
             vru_categories=self.vru_categories,
             raw_box_shrink_ratio=self.raw_box_shrink_ratio
         )
+        # tracker_config.params: further constructor options of the tracker class (GeoTracker: max_lost_seconds,
+        # confirmation_window, speeds and noises, ...).
+        self.tracker_kwargs.update(self.tracking_configs['tracker_config'].get("params") or {})
+        self.tracker = self.tracker_class(**self.tracker_kwargs)
+        # A tracker that takes capture times (GeoTracker) gets each message's capture time, and is started anew
+        # after a gap of more than restart_gap_s between two messages; track ids stay unique.
+        self.use_timestamps = getattr(self.tracker_class, "uses_timestamps", False) and \
+            self.tracking_configs['tracker_config'].get("use_capture_time", True)
+        self.restart_gap_s = self.tracking_configs['tracker_config'].get("restart_gap_s", None)
+        self.last_timestamp = None
+        self.id_offset = 0
+        self.max_id = 0
         
 
     def process(self, data: RoadUserListData) -> RoadUserListData:
@@ -47,7 +59,21 @@ class SortTrackerNode(DataProcessingNode):
         start = time.time()
         road_user_list = data.road_user_list
         # print(road_user_list)
-        tracking_result = self.tracker.track(road_user_list)
+        if self.use_timestamps:
+            timestamp = float(data.capture_timestamp)
+            if self.restart_gap_s is not None and self.last_timestamp is not None and \
+                    timestamp - self.last_timestamp > self.restart_gap_s:
+                self.logger.info(f"No data for {timestamp - self.last_timestamp:.1f} s: tracker restarted")
+                self.tracker = self.tracker_class(**self.tracker_kwargs)
+                self.id_offset = self.max_id
+            self.last_timestamp = timestamp
+            tracking_result = self.tracker.track(road_user_list, timestamp=timestamp)
+            for point in tracking_result:
+                track_id = int(point.traj_id) + self.id_offset
+                self.max_id = max(self.max_id, track_id)
+                point.traj_id = str(track_id)
+        else:
+            tracking_result = self.tracker.track(road_user_list)
         data.road_user_list = tracking_result
         self.logger.info(f"Tracking completed in {time.time() - start:.2f} seconds for sensor: {data.sensor_name}")
         return data

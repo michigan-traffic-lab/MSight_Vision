@@ -1,5 +1,6 @@
 from .detection import YoloOneStageDetectionNode, RFDETRDetectionNode
-from .fusion import FuserNode
+from .footprint_detection import FootprintDetectionNode
+from .fusion import FuserNode, MultiCamFuserNode
 from .tracking import SortTrackerNode
 from .viewer import RoadUserListViewerNode, DetectionResults2DViewerNode
 from .web_viewer import WebDetectionViewerNode

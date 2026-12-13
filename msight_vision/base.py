@@ -67,6 +67,72 @@ class DetectedObject2D(DetectedObjectBase):
     def __repr__(self):
         return f"DetectedObject2D(box={self.box}, class_id={self.class_id}, score={self.score}, obj_id={self.obj_id}, lat={self.lat}, lon={self.lon}, x={self.x}, y={self.y})" 
 
+class DetectedFootprint2D(DetectedObject2D):
+    """A road user found by the fisheye view detector (YoloViewFootprintDetector).
+
+    On top of DetectedObject2D (all pixel values are raw fisheye pixels):
+      box                  axis-aligned box around the object in the fisheye image
+      pixel_bottom_center  the ground contact point (vehicle: footprint centre, pedestrian: feet)
+      score                heatmap peak probability (the score the fuser and the tracker work with)
+    it carries what the footprint decoder predicts and where it was seen.
+    """
+
+    def __init__(self, box: list, class_id: int, score: float, pixel_bottom_center: List[float], family: str = None,
+                 valid: float = None, view: str = None, corners: List[List[float]] = None,
+                 box_view: List[float] = None, cov_g: List[List[float]] = None, cov: List[List[float]] = None,
+                 corners_latlon: List[List[float]] = None, obj_id: str = None, lat: float = None, lon: float = None,
+                 x: float = None, y: float = None):
+        """
+        :param family: "vehicle", "pedestrian" or "two_wheeler"
+        :param valid: probability of a real road user (the network's "valid" output; detections below the
+            detector's min_valid are never published)
+        :param view: name of the upright view the detection came from (az000 .. az300, nadir)
+        :param corners: footprint corners in fisheye pixels (vehicles / two-wheelers: 4, cyclic order with no fixed
+            start; pedestrians: [head])
+        :param box_view: the detection's box (x1, y1, x2, y2) in its view's pixels
+        :param cov_g: 2x2 covariance of the contact point on the ground, in camera-height units squared
+            (east / north axes)
+        :param cov: 2x2 covariance of the ground position in m^2 (east / north axes), set by the localizer
+        :param corners_latlon: [lat, lon] of each footprint corner, set by the localizer (None for pedestrians, and
+            when a corner is off the map)
+        """
+        super().__init__(box, class_id, score, pixel_bottom_center, obj_id=obj_id, lat=lat, lon=lon, x=x, y=y)
+        self.family = family
+        self.valid = valid
+        self.view = view
+        self.corners = corners
+        self.box_view = box_view
+        self.cov_g = cov_g
+        self.cov = cov
+        self.corners_latlon = corners_latlon
+
+    _EXTRA = ("family", "valid", "view", "corners", "box_view", "cov_g", "cov", "corners_latlon")
+
+    def to_dict(self):
+        d = super().to_dict()
+        d.update({k: getattr(self, k) for k in self._EXTRA})
+        return d
+
+    @staticmethod
+    def from_dict(data: dict):
+        return DetectedFootprint2D(
+            box=data["box"],
+            class_id=data["class_id"],
+            score=data["score"],
+            pixel_bottom_center=data.get("pixel_bottom_center"),
+            obj_id=data.get("obj_id"),
+            lat=data.get("lat"),
+            lon=data.get("lon"),
+            x=data.get("x"),
+            y=data.get("y"),
+            **{k: data.get(k) for k in DetectedFootprint2D._EXTRA},
+        )
+
+    def __repr__(self):
+        return (f"DetectedFootprint2D(family={self.family}, score={self.score}, valid={self.valid}, view={self.view}, "
+                f"pixel_bottom_center={self.pixel_bottom_center}, lat={self.lat}, lon={self.lon})")
+
+
 class DetectionResult2D(DetectionResultBase):
     """Detection result for 2D images."""
 

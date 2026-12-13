@@ -1,5 +1,13 @@
 # Model weights — large binary files, auto-downloaded at runtime
 examples/rfdetr/weights/
+# Fisheye view pipeline example: weights, recordings, per-pixel localization maps and outputs are data, not code.
+# The configs, site.json and the cameras' model.json (small text files) stay tracked.
+examples/fisheye_view/models/
+examples/fisheye_view/nodes/data/
+examples/fisheye_view/out/
+examples/fisheye_view/nodes/out/
+examples/fisheye_view/sample_data/
+examples/fisheye_view/locmaps/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

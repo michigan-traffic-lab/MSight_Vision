@@ -647,8 +647,8 @@ def update_vlist(updated_bbs, ids, uuids, det_indices, vehicle_list):
         xc_ = (updated_bbs[i, 0] + updated_bbs[i, 2]) / 2.0
         yc_ = (updated_bbs[i, 1] + updated_bbs[i, 3]) / 2.0
         lat, lon = coord_unnormalization(xc_, yc_)
-        v.x = lat
-        v.y = lon
+        v.x = v.lat = lat
+        v.y = v.lon = lon
 
     return vehicle_list
 
@@ -747,8 +747,8 @@ class SortTracker(TrackerBase):
                     filtered_y = state[1, 0]
                     # Convert back to lat/lon
                     lat, lon = coord_unnormalization(filtered_x, filtered_y)
-                    obj.x = lat
-                    obj.y = lon
+                    obj.x = obj.lat = lat
+                    obj.y = obj.lon = lon
                     break
         return object_list
     
@@ -780,6 +780,8 @@ class SortTracker(TrackerBase):
                     predicted_obj = RoadUserPoint(
                         x=lat,
                         y=lon,
+                        lat=lat,
+                        lon=lon,
                         category=tracker.category,
                         confidence=tracker.last_confidence * 0.5,  # Reduce confidence for predicted
                     )

@@ -107,6 +107,8 @@ def _sv_detections_to_detection_result2d(
     detection_threshold: float,
     x0: float = None,
     y0: float = None,
+    class_id_map: dict = None,
+    center_contact_classes=(),
 ) -> DetectionResult2D:
     """Convert supervision.Detections (RF-DETR output) to Project2 DetectionResult2D.
 
@@ -117,6 +119,9 @@ def _sv_detections_to_detection_result2d(
 
     Adapted from Project1 MSight/utils/fiftyone_to_msight_det.fo_detections_to_msight,
     removing all FiftyOne and WandB dependencies.
+
+    class_id_map (network class -> output class_id) renames the classes; a network class missing from it is dropped.
+    For the network classes in center_contact_classes, pixel_bottom_center is the box centre instead.
     """
     object_list = []
     if sv_detections is None or len(sv_detections) == 0:
@@ -135,8 +140,15 @@ def _sv_detections_to_detection_result2d(
 
         x1, y1, x2, y2 = float(xyxy[i][0]), float(xyxy[i][1]), float(xyxy[i][2]), float(xyxy[i][3])
         cid = int(class_ids[i]) if class_ids is not None else 0
+        network_cid = cid
+        if class_id_map is not None:
+            if cid not in class_id_map:
+                continue
+            cid = int(class_id_map[cid])
 
-        if use_fisheye:
+        if network_cid in center_contact_classes:
+            cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+        elif use_fisheye:
             cx, cy = fisheye_ground_contact([x1, y1, x2, y2], x0, y0)
         else:
             cx = (x1 + x2) / 2.0
@@ -322,6 +334,17 @@ class RFDETRDetectionNode(DataProcessingNode):
         detection_threshold – confidence threshold (default 0.2)
         sensor_type – sensor lens type forwarded to DetectionResult2D (default "fisheye")
         include_sensor_data_in_result – bool, attach raw ImageData to output (default false)
+        resolution  – (optional) network input resolution the checkpoint was trained at
+        optimize    – (optional, default false) use RF-DETR's optimized predictor: about 3 times faster
+                      (24 ms against 66 ms per 1280 x 960 frame on an RTX 3070), some tens of seconds to build
+        half        – (optional, default true) half precision for the optimized predictor
+        bgr_to_rgb  – (optional, default false) convert the frame from BGR (as ImageData decodes it) to RGB
+                      before the network; without it the network is given the BGR frame as if it were RGB
+        class_id_map – (optional) {network class: output class_id}; classes not listed are dropped
+        center_contact_classes – (optional) network classes whose ground point is the box centre (e.g. a
+                      vehicle class trained on boxes around the vehicles' footprints) instead of the radial
+                      ground-contact point
+        max_frame_age_s – (optional) real time: skip a frame older than this many seconds on arrival
 
     Shared keys:
         intrinsics      – path to a JSON file with fisheye intrinsics (f, x0, y0)
@@ -345,6 +368,12 @@ class RFDETRDetectionNode(DataProcessingNode):
         self.class_names = rfdetr_cfg.get("class_names") or []
         self.sensor_type = rfdetr_cfg.get("sensor_type", "fisheye")
         self.include_sensor_data_in_result = rfdetr_cfg.get("include_sensor_data_in_result", False)
+        self.bgr_to_rgb = rfdetr_cfg.get("bgr_to_rgb", False)
+        class_id_map = rfdetr_cfg.get("class_id_map")
+        self.class_id_map = {int(k): int(v) for k, v in class_id_map.items()} if class_id_map else None
+        self.center_contact_classes = {int(c) for c in rfdetr_cfg.get("center_contact_classes") or ()}
+        self.max_frame_age_s = rfdetr_cfg.get("max_frame_age_s")
+        self.skipped_frames = 0
 
         config_dir = self.det_config_path.parent
 
@@ -382,11 +411,25 @@ class RFDETRDetectionNode(DataProcessingNode):
 
         self.logger.info(f"Loading RF-DETR model '{model_name}' from {model_path}")
         ModelClass = registry[model_name]
-        self.model = ModelClass(
-            pretrain_weights=str(model_path),
-            num_classes=num_classes,
-            accept_platform_model_license=True,
-        )
+        extra = {"resolution": rfdetr_cfg["resolution"]} if rfdetr_cfg.get("resolution") else {}
+        try:
+            self.model = ModelClass(
+                pretrain_weights=str(model_path),
+                num_classes=num_classes,
+                accept_platform_model_license=True,
+                **extra,
+            )
+        except ValueError as exc:
+            # only the platform models (XLarge / 2XLarge) take the licence argument; newer rfdetr rejects it for the others
+            if "accept_platform_model_license" not in str(exc):
+                raise
+            self.model = ModelClass(pretrain_weights=str(model_path), num_classes=num_classes, **extra)
+        # Optional: RF-DETR's optimized predictor (takes RGB numpy frames, as predict() does)
+        self.predictor = None
+        if rfdetr_cfg.get("optimize", False):
+            dtype = torch.float16 if rfdetr_cfg.get("half", True) else torch.float32
+            self.logger.info(f"Building RF-DETR's optimized predictor ({dtype})")
+            self.predictor = self.model.inference(dtype=dtype)
         self.logger.info("RF-DETR model loaded successfully")
 
     def get_warp_matrix_from_redis(self, sensor_name):
@@ -409,6 +452,14 @@ class RFDETRDetectionNode(DataProcessingNode):
         self.logger.info(f"Processing image data from sensor: {data.sensor_name}, frame: {data.frame_id}")
         start = time.time()
 
+        if self.max_frame_age_s is not None and data.creation_timestamp is not None:
+            age = time.time() - data.creation_timestamp
+            if age > self.max_frame_age_s:                    # real time: a stale frame is dropped, not processed late
+                self.skipped_frames += 1
+                self.logger.warning(f"Skipping a frame of {data.sensor_name} that is {age:.2f} s old "
+                                    f"({self.skipped_frames} skipped so far)")
+                return None
+
         image_ndarray = data.to_ndarray()
         sensor_name = data.sensor_name
         timestamp = data.capture_timestamp
@@ -418,11 +469,16 @@ class RFDETRDetectionNode(DataProcessingNode):
             warping_matrix = self.get_warp_matrix_from_redis(sensor_name)
             image_ndarray = self.warper.warp(image_ndarray, warping_matrix)
 
-        # RF-DETR expects a PIL Image (mirrors Project1 Image.open usage in inference())
-        pil_image = PILImage.fromarray(image_ndarray)
+        if self.bgr_to_rgb:
+            image_ndarray = np.ascontiguousarray(image_ndarray[..., ::-1])
 
         # Run RF-DETR inference → supervision.Detections
-        sv_detections = self.model.predict(pil_image, threshold=self.detection_threshold)
+        if self.predictor is not None:
+            sv_detections = self.predictor.predict(image_ndarray, threshold=self.detection_threshold)
+        else:
+            # RF-DETR expects a PIL Image (mirrors Project1 Image.open usage in inference())
+            pil_image = PILImage.fromarray(image_ndarray)
+            sv_detections = self.model.predict(pil_image, threshold=self.detection_threshold)
 
         # Convert supervision.Detections → DetectionResult2D.
         # pixel_bottom_center uses fisheye_ground_contact() with this camera's (x0, y0).
@@ -434,6 +490,8 @@ class RFDETRDetectionNode(DataProcessingNode):
             detection_threshold=self.detection_threshold,
             x0=self.x0,
             y0=self.y0,
+            class_id_map=self.class_id_map,
+            center_contact_classes=self.center_contact_classes,
         )
 
         # Localize: fills obj.lat / obj.lon via pixel_bottom_center lookup

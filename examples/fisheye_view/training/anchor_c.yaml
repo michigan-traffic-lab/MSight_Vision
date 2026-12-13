@@ -1,0 +1,30 @@
+# Production detector "anchor_c" (checkpoint released as models/footprint_yolo26x_p2_anchor.pt).
+# Values copied from the checkpoint's stored arguments (the cloud run all_x640_v3_p2_anchor_c, 2026-10-29/30).
+# Usage: python -m msight_vision.footprint.scripts.train --config training/anchor_c.yaml --data <training set> --out runs/anchor_c
+# Any key can be overridden on the command line (--epochs 2, --batch 1, ...).
+
+# image network: YOLO26x, layers 1 .. Detect-1 fine-tuned at 0.1 x the head's learning rate, plus its stride-4 level
+weights: models/yolo26x.pt      # base YOLO26x (ultralytics); the checkpoint stores only the file name
+tune_neck: 1                     # fine-tune YOLO layers from this index (the stem conv, layer 0, stays frozen)
+tune_lr_scale: 0.1
+p2: true                         # stride-4 level (P2) as a 4th decoder level; heatmap at stride 4
+view_width: 640                  # square upright views, 640 x 640
+
+# head
+corner_mode: coupled             # coupled (production) | poly
+adapters: true                   # zero-initialised side adapters on every feature level
+anchor_head: true                # YOLO's box head trained beside the heatmap (TAL) and fused into it
+anchor_w: 0.25                   # weight of the anchor head's loss
+peaks: 60                        # heatmap peaks (decoder queries) per view
+
+# losses
+far_weight: 25.0                 # D0 (m): contact-point / corner losses weighted 1 / (1 + (d / D0)^2)
+nll_from: 2                      # covariance NLL from this epoch on (ramped in over 2 epochs)
+
+# optimisation: AdamW, weight decay 1e-4, 500 warm-up steps then cosine to 0; gradient norm clipped at 1
+lr: 0.0002
+batch: 2                         # views per step (one random view per image)
+accum: 4                         # gradient accumulation: effective batch 8
+epochs: 20                       # see README "Training": the production run reached 20 epochs in three stages
+workers: 16                      # data-loader processes (view rendering is CPU-heavy)
+val_images: 300                  # validation images per epoch (x 7 views)

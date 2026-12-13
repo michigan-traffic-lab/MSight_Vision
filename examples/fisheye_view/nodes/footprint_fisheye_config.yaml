@@ -1,0 +1,40 @@
+# The footprint detector on raw fisheye frames (no views), in the footprint detection node:
+#   msight_launch_footprint_detection -dc footprint_fisheye_config.yaml
+# One network call per frame, and the output has the footprint (contact point, corners, covariance), as the view
+# detector's. Paths are relative to this file.
+
+# The intersection: per camera its calibration model.json (f, cx, cy are read from it) and locmap.npz.
+site: ./site/site.json
+
+# Optional: only these cameras of the site (default: all of them).
+# sensors: [gs_main_stadium1]
+
+model_config:
+  # RFDETRFisheyeFootprintDetector: RF-DETR-M's encoder + the footprint head, trained on raw fisheye frames
+  # (research code, train.py --fisheye --backbone rfdetr_m). FisheyeFootprintDetector takes any image network.
+  type: RFDETRFisheyeFootprintDetector
+
+  # Not in the repository. Loading it also needs RF-DETR-M's COCO checkpoint rf-detr-medium.pth (the rfdetr package
+  # looks in its model cache and downloads it when missing; env RFDETR_CKPT names a local copy instead).
+  ckpt_path: ../models/fisheye_footprint/fe_rfdetr_m.pt
+
+  # Heatmap peak probability, and probability of a real road user, below which a detection is dropped.
+  min_score: 0.35
+  min_valid: 0.5
+
+  # Half precision (autocast). No TensorRT build for this network yet: backend must be torch.
+  half: true
+  backend: torch
+
+det_config:
+  # Sensor lens type forwarded to DetectionResult2D.
+  sensor_type: fisheye
+
+  # Set true to attach the raw ImageData frame to the output (needed by the viewer nodes to draw on the frame).
+  include_sensor_data_in_result: true
+
+  # Set true to also publish detections whose contact point is off the locmap (lat / lon None).
+  keep_unlocalized: false
+
+  # Real time: skip a frame older than this many seconds when it reaches the node (null: process every frame).
+  max_frame_age_s: null

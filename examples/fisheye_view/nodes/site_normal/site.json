@@ -1,0 +1,21 @@
+{
+ "name": "Mcity intersection, field test of 2023-10-13 (one view of each fisheye camera as a normal camera)",
+ "origin": [
+  42.300941,
+  -83.698649
+ ],
+ "cameras": {
+  "gs_mcity_1": {
+   "model": "gs_mcity_1.yaml",
+   "locmap": "../../locmaps/normal/gs_mcity_1.npz"
+  },
+  "gs_mcity_2": {
+   "model": "gs_mcity_2.yaml",
+   "locmap": "../../locmaps/normal/gs_mcity_2.npz"
+  }
+ },
+ "fisheye_views": {
+  "gs_mcity_1": "az180",
+  "gs_mcity_2": "az060"
+ }
+}

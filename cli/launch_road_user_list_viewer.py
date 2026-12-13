@@ -6,6 +6,9 @@ def main():
     parser.add_argument("--basemap", type=str, required=True, help="Path to the basemap image")
     parser.add_argument("--show-trajectory", action='store_true', help="Flag to show trajectory")
     parser.add_argument("--show-heading", action='store_true', help="Flag to show heading")
+    parser.add_argument("--no-show", action='store_true', help="Do not open a window (no screen)")
+    parser.add_argument("--record-dir", type=str, default=None, help="Also write the drawn images to this folder")
+    parser.add_argument("--record-every", type=int, default=1, help="Write every n-th image")
     args = parser.parse_args()
     configs = get_node_config_from_args(args)
     # sub_topic = get_topic(redis_client, "example_fused_results")
@@ -16,6 +19,9 @@ def main():
         args.show_trajectory,
         # False,
         args.show_heading,
+        show=not args.no_show,
+        record_dir=args.record_dir,
+        record_every=args.record_every,
     )
     detection_node.spin()
 

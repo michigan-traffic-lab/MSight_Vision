@@ -80,7 +80,7 @@ class GeoTracker(TrackerBase):
     """Drop-in for SortTracker: GeoTracker(**the node's tracker kwargs).track(object_list) -> tracked points.
 
     :param max_age: missed frames a track survives (max_age+1 frame intervals at frame_rate)
-    :param min_hits: hits within 2*min_hits-1 frames to confirm (and publish) a track
+    :param min_hits: hits within confirmation_window frames (2*min_hits-1 unless set) to confirm (and publish) a track
     :param use_filtered_position: publish the Kalman position instead of the detection's
     :param output_predicted: also publish confirmed tracks missed in this frame, at their prediction
     :param vru_categories: category ids of VRUs; VRUs and vehicles never match each other
@@ -99,20 +99,24 @@ class GeoTracker(TrackerBase):
                  vru_acceleration_noise=3., vehicle_acceleration_noise=8.,
                  image_weight=.8, image_gate=.85, area_ratio_limit=4.,
                  ambiguity_margin=.05, observation_recovery_seconds=.5, recent_lost_seconds=.5,
-                 camera_switch_cost=.3):
+                 camera_switch_cost=.3, confirmation_window=None,
+                 vru_initial_speed=None, vehicle_initial_speed=None):
         # iou_threshold, iou_type and vru_iou_threshold are SORT's; accepted so the node can pass them, unused.
         if max_lost_seconds is None:
             max_lost_seconds = 1. if max_age is None else (max_age+1)/frame_rate
         self.frame_rate = float(frame_rate)
         self.max_lost_seconds = float(max_lost_seconds)
         self.min_hits = int(min_hits)
-        self.confirmation_window = 2*self.min_hits-1
+        self.confirmation_window = int(confirmation_window or 2*self.min_hits-1)
         self.observation_recovery_seconds = observation_recovery_seconds
         self.recent_lost_seconds = recent_lost_seconds
         self.camera_switch_cost = camera_switch_cost
         self.high_threshold, self.low_threshold = high_threshold, low_threshold
         self.vru_categories = {int(c) for c in (vru_categories or ())}
         self.speed = {True: vru_max_speed, False: vehicle_max_speed}
+        # a new track's velocity uncertainty (std, m/s); None: the max speed. Its first gate grows with it, so a
+        # large value lets a just-started track take a detection metres away.
+        self.initial_speed = {True: vru_initial_speed or vru_max_speed, False: vehicle_initial_speed or vehicle_max_speed}
         self.noise = {True: vru_position_noise, False: vehicle_position_noise}
         self.acceleration = {True: vru_acceleration_noise, False: vehicle_acceleration_noise}
         self.image_weight, self.image_gate = image_weight, image_gate
@@ -236,7 +240,7 @@ class GeoTracker(TrackerBase):
             # Image-supported association across a calibration discontinuity:
             # do not turn that jump into a huge estimated velocity.
             track.mean = np.r_[position, np.zeros(2)]
-            track.covariance = np.diag([noise**2]*2+[self.speed[track.is_vru]**2]*2)
+            track.covariance = np.diag([noise**2]*2+[self.initial_speed[track.is_vru]**2]*2)
         else:
             innovation = track.covariance[:2, :2]+np.eye(2)*noise**2
             gain = np.linalg.solve(innovation, track.covariance[:2, :]).T  # (4, 2)
@@ -259,7 +263,7 @@ class GeoTracker(TrackerBase):
         is_vru = category in self.vru_categories
         noise = self.noise[is_vru]
         track = _Track(self._next_id, str(uuid.uuid4()), np.r_[position, np.zeros(2)],
-                       np.diag([noise**2]*2+[self.speed[is_vru]**2]*2),
+                       np.diag([noise**2]*2+[self.initial_speed[is_vru]**2]*2),
                        position.copy(), timestamp, self._frame, is_vru, category, confidence,
                        confirmed=self.min_hits <= 1)
         self._next_id += 1
@@ -336,14 +340,19 @@ class GeoTracker(TrackerBase):
             point.category = track.category
             point.is_predicted = False
             if self.use_filtered_position:
-                point.x, point.y = coord_unnormalization(*track.mean[:2])
+                lat, lon = coord_unnormalization(*track.mean[:2])
+                footprint = getattr(point, "footprint", None)
+                if footprint:                              # the outline moves with the position it belongs to
+                    point.footprint = [[c[0] + lat - point.x, c[1] + lon - point.y] for c in footprint]
+                point.x, point.y = lat, lon
+                point.lat, point.lon = lat, lon
             output.append(point)
         if self.output_predicted:
             from msight_base import RoadUserPoint
             for track in self.tracks:
                 if track.confirmed and track.last_frame != self._frame:
                     lat, lon = coord_unnormalization(*track.mean[:2])
-                    point = RoadUserPoint(x=lat, y=lon, category=track.category,
+                    point = RoadUserPoint(x=lat, y=lon, lat=lat, lon=lon, category=track.category,
                                           confidence=track.confidence*.5, sensor_data={})
                     point.traj_id, point._uuid, point.is_predicted = str(track.id), track.uuid, True
                     output.append(point)

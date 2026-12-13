@@ -1,0 +1,12 @@
+# gs_mcity_1 as a normal camera: the az180 view of the fisheye camera (make_normal_cameras.py)
+model: pinhole
+width: 640
+height: 640
+K:
+- [268.511882, 0.0, 320.0]
+- [0.0, 268.511882, 320.0]
+- [0.0, 0.0, 1.0]
+R:
+- [-1.0, -0.0, 0.0]
+- [-0.0, 0.64278761, -0.766044443]
+- [0.0, -0.766044443, -0.64278761]
