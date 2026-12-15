@@ -62,3 +62,81 @@ def test_jump_beyond_dist_threshold_keeps_previous_heading():
     track = [(i * 0.5, 0.0) for i in range(10)] + [(4.5, 30.0)]          # 5 m/s north, then a 30 m jump east
     out = run(track, dist_threshold=15)
     assert out[-1][0] == pytest.approx(out[-2][0])
+
+
+# ---- heading from the footprint's long axis (use_footprint_heading) ----
+
+def box(n, e, axis_deg, length=4.5, width=1.8, start=0):
+    """4 [lat, lon] corners of a length x width box centred (n, e) metres from the origin, long axis axis_deg
+    clockwise from north; start rotates which corner comes first (the order has no fixed start)."""
+    a = np.radians(axis_deg)
+    along, across = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)])
+    pts = [(+length / 2, +width / 2), (+length / 2, -width / 2), (-length / 2, -width / 2), (-length / 2, +width / 2)]
+    pts = pts[start:] + pts[:start]
+    return [[LAT0 + (n + l * along[0] + w * across[0]) / M_PER_DEG_LAT,
+             LON0 + (e + l * along[1] + w * across[1]) / M_PER_DEG_LON] for l, w in pts]
+
+
+def run_boxes(frames, **kwargs):
+    """frames: (north, east, axis_deg or None[, box kwargs]) per frame -> heading per frame."""
+    est = FiniteDifferenceStateEstimator(frame_rate=10, frame_interval=4, use_footprint_heading=True, **kwargs)
+    out = []
+    for i, (n, e, axis, *more) in enumerate(frames):
+        fp = None if axis is None else box(n, e, axis, **(more[0] if more else {}))
+        p = RoadUserPoint(x=LAT0 + n / M_PER_DEG_LAT, y=LON0 + e / M_PER_DEG_LON, footprint=fp)
+        p.traj_id = 1
+        p.timestamp = i / 10
+        est.estimate([p])
+        out.append(p.heading)
+    return out
+
+
+def near(h, expected, tol=0.5):
+    return h is not None and abs((h - expected + 180) % 360 - 180) < tol
+
+
+@pytest.mark.parametrize("start", [0, 1, 2, 3])
+def test_footprint_gives_the_angle_and_movement_the_end(start):
+    # moving east-north-east at 80 degrees by position (noisy direction), body axis at 90 / 270
+    frames = [(0.5 * i * np.cos(np.radians(80)), 0.5 * i * np.sin(np.radians(80)), 270, {"start": start})
+              for i in range(10)]
+    assert near(run_boxes(frames)[-1], 90)
+    frames = [(-n, -e, a, k) for n, e, a, k in frames]             # the other way: the other end of the same axis
+    assert near(run_boxes(frames)[-1], -90)
+
+
+def test_footprint_heading_follows_the_body_while_standing():
+    # drives north, stops, and the footprint then shows the body at 20 degrees: the heading follows it, same end
+    frames = [(0.5 * i, 0, 0) for i in range(10)] + [(4.5, 0, 20)] * 6
+    h = run_boxes(frames)
+    assert near(h[9], 0) and near(h[-1], 20)
+    frames = [(-0.5 * i, 0, 0) for i in range(10)] + [(-4.5, 0, 20)] * 6     # arrived heading south
+    assert near(run_boxes(frames)[-1], -160)
+
+
+def test_no_heading_for_a_parked_car_that_never_moved():
+    assert run_boxes([(0, 0, 30)] * 8) == [None] * 8
+
+
+def test_square_footprint_is_not_used():
+    frames = [(0.5 * i, 0, 60, {"length": 2.0, "width": 1.9}) for i in range(10)]     # moving north
+    assert near(run_boxes(frames)[-1], 0)
+
+
+def test_without_footprint_or_switch_nothing_changes():
+    frames = [(0.5 * i, 0, None) for i in range(10)]
+    assert near(run_boxes(frames)[-1], 0)
+    est = FiniteDifferenceStateEstimator(frame_rate=10, frame_interval=4)             # switch off (default)
+    for i in range(10):
+        p = RoadUserPoint(x=LAT0 + 0.5 * i / M_PER_DEG_LAT, y=LON0, footprint=box(0.5 * i, 0, 70))
+        p.traj_id = 1
+        est.estimate([p])
+    assert near(p.heading, 0)
+
+
+def test_upstream_heading_picks_the_end_on_the_first_frame():
+    est = FiniteDifferenceStateEstimator(use_footprint_heading=True)
+    p = RoadUserPoint(x=LAT0, y=LON0, heading=-100, footprint=box(0, 0, 90))
+    p.traj_id = 1
+    est.estimate([p])
+    assert near(p.heading, -90)

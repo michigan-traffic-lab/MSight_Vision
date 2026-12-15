@@ -22,7 +22,9 @@ class  FiniteDifferenceStateEstimatorNode(DataProcessingNode):
             frame_rate=self.frame_rate,
             frame_interval=self.frame_interval,
             dist_threshold=self.dist_threshold,
-            min_heading_speed=self.min_heading_speed
+            min_heading_speed=self.min_heading_speed,
+            use_footprint_heading=self.state_estimation_configs["state_estimator_config"].get("use_footprint_heading", False),
+            min_footprint_aspect=self.state_estimation_configs["state_estimator_config"].get("min_footprint_aspect", 1.5),
         )
 
     def process(self, data: RoadUserListData) -> RoadUserListData:

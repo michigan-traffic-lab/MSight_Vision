@@ -14,7 +14,8 @@ class StateEstimatorBase:
         raise NotImplementedError("StateEstimatorBase is an abstract class and cannot be instantiated directly.")
     
 class FiniteDifferenceStateEstimator(StateEstimatorBase):
-    def __init__(self, frame_rate=5, frame_interval=1, dist_threshold=2, min_heading_speed=0.5):
+    def __init__(self, frame_rate=5, frame_interval=1, dist_threshold=2, min_heading_speed=0.5,
+                 use_footprint_heading=False, min_footprint_aspect=1.5):
         """
         Initialize the finite difference state estimator.
         :param frame_rate: Frame rate of the video stream.
@@ -24,12 +25,53 @@ class FiniteDifferenceStateEstimator(StateEstimatorBase):
         :param min_heading_speed: Smallest speed (m/s) for a new heading. Below it the movement is mostly
             localization jitter, whose direction is random, so the previous heading is kept (a stopped car keeps
             the heading it arrived with). 0 disables this check.
+        :param use_footprint_heading: Take the angle of the heading from the long axis of the object's footprint
+            (RoadUserPoint.footprint, 4 ground corners) when it has one. The axis alone does not say which end is
+            the front: the end nearer the direction of movement is taken, or, while the movement is not trusted
+            (standing, tracking jump), the end nearer the previous heading. An object that has had no heading yet
+            and is not moving gets none. Only with scale "latlon"; objects without a footprint are not affected.
+        :param min_footprint_aspect: Smallest length / width of a footprint whose long axis is used; a squarer
+            one (far away, cut off) does not show the direction, and the heading is found as without footprints.
         """
         self.frame_rate = frame_rate
         self.frame_interval = frame_interval
         self.trajectory_manager = TrajectoryManager(max_frames=100)
         self.dist_threshold = dist_threshold
         self.min_heading_speed = min_heading_speed
+        self.use_footprint_heading = use_footprint_heading
+        self.min_footprint_aspect = min_footprint_aspect
+
+    def movement_trusted(self, temporal_distance, speed=None) -> bool:
+        """Whether the movement between the two points shows the direction of travel."""
+        if temporal_distance > self.dist_threshold:     # implausible jump: tracking error
+            return False
+        if speed is not None and speed < self.min_heading_speed:     # (nearly) standing: jitter, not movement
+            return False
+        return True
+
+    def footprint_axis(self, obj: RoadUserPoint):
+        """Direction of the footprint's long axis, degrees clockwise from north, in [0, 180); None without a usable
+        footprint (not 4 corners, or squarer than min_footprint_aspect)."""
+        corners = getattr(obj, "footprint", None)
+        if corners is None or len(corners) != 4:
+            return None
+        c = np.asarray(corners, dtype=np.float64)                    # [lat, lon] in order around the object
+        if c.shape != (4, 2) or not np.all(np.isfinite(c)):
+            return None
+        ne = (c - c.mean(axis=0)) * [111_194.9, 111_194.9 * np.cos(np.radians(c[:, 0].mean()))]   # [north, east] m
+        a = (ne[1] - ne[0] + ne[2] - ne[3]) / 2                      # the two pairs of opposite sides, averaged
+        b = (ne[2] - ne[1] + ne[3] - ne[0]) / 2
+        la, lb = np.linalg.norm(a), np.linalg.norm(b)
+        long_side, long_len, short_len = (a, la, lb) if la >= lb else (b, lb, la)
+        if short_len <= 0 or long_len / short_len < self.min_footprint_aspect:
+            return None
+        return float(np.degrees(np.arctan2(long_side[1], long_side[0])) % 180)
+
+    @staticmethod
+    def nearer_end(axis, reference) -> float:
+        """Of the two directions along the axis (axis, axis + 180), the one nearer the reference, in (-180, 180]."""
+        best = min((axis, axis + 180), key=lambda h: abs((h - reference + 180) % 360 - 180))
+        return float(-((-best + 180) % 360 - 180))
 
     # def calc_heading(self, obj: RoadUserPoint, anchor: RoadUserPoint, scale):
         
@@ -85,9 +127,7 @@ class FiniteDifferenceStateEstimator(StateEstimatorBase):
         """
         # clock-wise, in degree
         # north: 0, east: 90, north-east: 45
-        if temporal_distance > self.dist_threshold:     # implausible jump: tracking error
-            return fallback
-        if speed is not None and speed < self.min_heading_speed:     # (nearly) standing: jitter, not movement
+        if not self.movement_trusted(temporal_distance, speed):
             return fallback
         heading = np.arctan2(dy, dx) * 180 / np.pi
         return heading
@@ -119,8 +159,11 @@ class FiniteDifferenceStateEstimator(StateEstimatorBase):
         """
         self.trajectory_manager.add_list_as_new_frame(road_user_point_list)
         for obj in road_user_point_list:
+            axis = self.footprint_axis(obj) if self.use_footprint_heading and scale == "latlon" else None
             anchor = self.get_anchor_point(obj)
             if anchor is None:
+                if axis is not None and obj.heading is not None:     # a heading from upstream says which end
+                    obj.heading = self.nearer_end(axis, obj.heading)
                 continue
             dx, dy = self.calc_xy_difference(obj, anchor, scale)
             temporal_distance = (dx**2 + dy**2)**0.5
@@ -128,6 +171,12 @@ class FiniteDifferenceStateEstimator(StateEstimatorBase):
             # when the movement is not trusted, keep the heading of the previous frame (not of the anchor, which is
             # frame_interval frames back: that would interleave frame_interval separate heading histories)
             previous = obj.traj.step_to_object_map[obj.traj.steps[-2]]
+            upstream = obj.heading
             obj.heading = self.calc_heading(dx, dy, temporal_distance, previous.heading, speed=obj.speed)
+            if axis is not None:
+                # the footprint gives the angle; the movement (or, without it, the previous heading, or one from
+                # upstream) only says which of its two ends is the front
+                reference = obj.heading if obj.heading is not None else upstream
+                obj.heading = None if reference is None else self.nearer_end(axis, reference)
 
         return road_user_point_list
