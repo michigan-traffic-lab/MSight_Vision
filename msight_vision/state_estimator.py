@@ -14,17 +14,22 @@ class StateEstimatorBase:
         raise NotImplementedError("StateEstimatorBase is an abstract class and cannot be instantiated directly.")
     
 class FiniteDifferenceStateEstimator(StateEstimatorBase):
-    def __init__(self, frame_rate=5, frame_interval=1, dist_threshold=2):
+    def __init__(self, frame_rate=5, frame_interval=1, dist_threshold=2, min_heading_speed=0.5):
         """
         Initialize the finite difference state estimator.
         :param frame_rate: Frame rate of the video stream.
         :param frame_interval: Interval the two object to calculate the difference, the two neighbor objects has interval 0.
-        :param heading_mask_area: Area to mask the heading estimation (optional).
+        :param dist_threshold: Largest movement (meters) between the two points that is trusted for a new heading; a
+            larger one is taken as a tracking jump, and the previous heading is kept.
+        :param min_heading_speed: Smallest speed (m/s) for a new heading. Below it the movement is mostly
+            localization jitter, whose direction is random, so the previous heading is kept (a stopped car keeps
+            the heading it arrived with). 0 disables this check.
         """
         self.frame_rate = frame_rate
         self.frame_interval = frame_interval
         self.trajectory_manager = TrajectoryManager(max_frames=100)
         self.dist_threshold = dist_threshold
+        self.min_heading_speed = min_heading_speed
 
     # def calc_heading(self, obj: RoadUserPoint, anchor: RoadUserPoint, scale):
         
@@ -67,18 +72,22 @@ class FiniteDifferenceStateEstimator(StateEstimatorBase):
             raise ValueError("Invalid scale. Use 'latlon', 'utm' or 'meters'.")
         return dx, dy
     
-    def calc_heading(self, dx: float, dy: float, temporal_distance, fallback) -> float:
+    def calc_heading(self, dx: float, dy: float, temporal_distance, fallback, speed=None) -> float:
         """
         Calculate the heading of the object based on the difference in x and y coordinates.
         :param
         dx: Difference in x coordinates.
         :param dy: Difference in y coordinates.
-        :param temporal_distance: Temporal distance between the two points.
+        :param temporal_distance: Distance (meters) between the two points.
+        :param fallback: Heading returned when the movement is not trusted (the previous heading).
+        :param speed: Speed (m/s) over the two points; below min_heading_speed the fallback is returned.
         :return: Heading of the object in degree.
         """
         # clock-wise, in degree
         # north: 0, east: 90, north-east: 45
-        if temporal_distance > self.dist_threshold:
+        if temporal_distance > self.dist_threshold:     # implausible jump: tracking error
+            return fallback
+        if speed is not None and speed < self.min_heading_speed:     # (nearly) standing: jitter, not movement
             return fallback
         heading = np.arctan2(dy, dx) * 180 / np.pi
         return heading
@@ -115,7 +124,10 @@ class FiniteDifferenceStateEstimator(StateEstimatorBase):
                 continue
             dx, dy = self.calc_xy_difference(obj, anchor, scale)
             temporal_distance = (dx**2 + dy**2)**0.5
-            obj.heading = self.calc_heading(dx, dy, temporal_distance, anchor.heading) 
             obj.speed = self.calc_speed(obj, anchor, temporal_distance)
+            # when the movement is not trusted, keep the heading of the previous frame (not of the anchor, which is
+            # frame_interval frames back: that would interleave frame_interval separate heading histories)
+            previous = obj.traj.step_to_object_map[obj.traj.steps[-2]]
+            obj.heading = self.calc_heading(dx, dy, temporal_distance, previous.heading, speed=obj.speed)
 
         return road_user_point_list

@@ -17,10 +17,12 @@ class  FiniteDifferenceStateEstimatorNode(DataProcessingNode):
         self.frame_rate = self.state_estimation_configs["state_estimator_config"].get("frame_rate", 5)
         self.frame_interval = self.state_estimation_configs["state_estimator_config"].get("frame_interval", 1)
         self.dist_threshold = self.state_estimation_configs["state_estimator_config"].get("dist_threshold", 4)
+        self.min_heading_speed = self.state_estimation_configs["state_estimator_config"].get("min_heading_speed", 0.5)
         self.state_estimator = FiniteDifferenceStateEstimator(
             frame_rate=self.frame_rate,
             frame_interval=self.frame_interval,
-            dist_threshold=self.dist_threshold
+            dist_threshold=self.dist_threshold,
+            min_heading_speed=self.min_heading_speed
         )
 
     def process(self, data: RoadUserListData) -> RoadUserListData:
