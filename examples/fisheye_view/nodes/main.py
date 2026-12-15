@@ -27,6 +27,9 @@ os.environ.setdefault("MSIGHT_EDGE_DEVICE_NAME", "local")       # before msight_
 HERE = Path(__file__).resolve().parent
 os.chdir(HERE)                                                  # the configuration files' paths are relative to here
 sys.path.insert(0, str(HERE))
+_RFDETR_M = HERE.parent / "models" / "rf-detr-medium.pth"         # RF-DETR-M's COCO checkpoint, which the footprint network
+if _RFDETR_M.exists():                                          # on raw fisheye frames is built on; else rfdetr downloads it
+    os.environ.setdefault("RFDETR_CKPT", str(_RFDETR_M))
 
 from msight_core.nodes import NodeConfig, spin_nodes  # noqa: E402
 
