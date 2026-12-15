@@ -71,7 +71,7 @@ class Post(nn.Module):
         p = torch.sigmoid(heat)
         p = p * ((p == F.max_pool2d(p, 3, 1, 1)) & (p > self.thr))          # local maxima above thr
         B, C, H, W = p.shape
-        sc, idx = p.view(B, -1).topk(self.k, dim=1)
+        sc, idx = p.reshape(B, -1).topk(self.k, dim=1)   # reshape: heat may be non-contiguous (e.g. channels_last)
         fam, rem = idx // (H * W), idx % (H * W)
         gy, gx = rem // W, rem % W
         uv = torch.stack([gx.float() * S + S / 2, gy.float() * S + S / 2 - self.pad_top], -1)
